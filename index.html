@@ -1141,41 +1141,78 @@
     // 6. PLAYER CHARACTER + GROUND PROJECTION RING
     // =========================================================================
     const playerGroup = new THREE.Group();
-    const playerBodyMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xfde68a,
-      emissiveIntensity: 0.62,
-      roughness: 0.18,
-      metalness: 0.15
+    // High-contrast Vermilion-Obsidian minimalist silhouette (pops on bright Dawn white & dark Twilight)
+    const cloakMat = new THREE.MeshStandardMaterial({
+      color: 0xc81e3a,
+      emissive: 0x5c0b1b,
+      emissiveIntensity: 0.55,
+      roughness: 0.32,
+      metalness: 0.18
     });
-    const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.15, 6), playerBodyMat);
-    cloak.position.y = 0.58;
+    const obsidianTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: 0x090d16,
+      roughness: 0.25,
+      metalness: 0.45
+    });
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8e7,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.65,
+      roughness: 0.18,
+      metalness: 0.2
+    });
+    const darkOutlineMat = new THREE.LineBasicMaterial({ color: 0x090d16, transparent: true, opacity: 0.88 });
+
+    const cloakGeo = new THREE.ConeGeometry(0.54, 1.42, 6);
+    const cloak = new THREE.Mesh(cloakGeo, cloakMat);
+    cloak.position.y = 0.72;
     cloak.castShadow = true;
+    cloak.add(new THREE.LineSegments(new THREE.EdgesGeometry(cloakGeo), darkOutlineMat));
     playerGroup.add(cloak);
 
-    const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 1), playerBodyMat);
-    head.position.y = 1.32;
+    // Dark obsidian mantle collar for crisp shoulder silhouette against bright stone
+    const mantleGeo = new THREE.CylinderGeometry(0.24, 0.42, 0.28, 6);
+    const mantle = new THREE.Mesh(mantleGeo, obsidianTrimMat);
+    mantle.position.y = 1.24;
+    mantle.castShadow = true;
+    playerGroup.add(mantle);
+
+    const headGeo = new THREE.OctahedronGeometry(0.31, 1);
+    const head = new THREE.Mesh(headGeo, headMat);
+    head.position.y = 1.62;
     head.castShadow = true;
+    head.add(new THREE.LineSegments(new THREE.EdgesGeometry(headGeo), darkOutlineMat));
     playerGroup.add(head);
 
     const playerHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.36, 0.038, 8, 28),
+      new THREE.TorusGeometry(0.46, 0.048, 8, 32),
       new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
     );
     playerHalo.rotation.x = Math.PI / 2;
-    playerHalo.position.y = 1.48;
+    playerHalo.position.y = 1.84;
     playerGroup.add(playerHalo);
 
-    const playerLight = new THREE.PointLight(0xfde68a, 1.25, 9.5);
-    playerLight.position.y = 1.25;
+    const playerLight = new THREE.PointLight(0xfde68a, 1.35, 10.0);
+    playerLight.position.y = 1.5;
     playerGroup.add(playerLight);
     scene.add(playerGroup);
 
-    const landingRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.38, 0.54, 28),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false })
+    // Dual-contrast Ground Projection Ring (dark outer bezel + bright gold inner ring)
+    const landingRing = new THREE.Group();
+    const landingOuter = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.64, 32),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
     );
-    landingRing.rotation.x = -Math.PI / 2;
+    landingOuter.rotation.x = -Math.PI / 2;
+    landingRing.add(landingOuter);
+    const landingInner = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.58, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false })
+    );
+    landingInner.rotation.x = -Math.PI / 2;
+    landingInner.position.y = 0.01;
+    landingRing.add(landingInner);
     scene.add(landingRing);
 
     // =========================================================================
@@ -1315,7 +1352,7 @@
         landingRing.position.set(state.pos.x, shadowY + 0.04, state.pos.z);
         const hDiff = Math.max(0, state.pos.y - shadowY);
         const ringScale = Math.max(0.55, 1.0 - hDiff * 0.07);
-        landingRing.scale.set(ringScale, ringScale, 1);
+        landingRing.scale.set(ringScale, 1, ringScale);
       } else {
         landingRing.visible = false;
       }
@@ -1982,7 +2019,7 @@
       playerGroup.position.copy(state.pos);
       playerGroup.rotation.y = state.facingYaw;
       playerGroup.scale.set(xzScale, state.squash, xzScale);
-      playerHalo.position.y = 1.48 + Math.sin(t * 4) * 0.05;
+      playerHalo.position.y = 1.84 + Math.sin(t * 4) * 0.06;
 
       // Camera Choreography
       if (!state.started) {
