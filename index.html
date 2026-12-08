@@ -1,0 +1,2041 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SOLARIS MONOLITH · 巨构光影圣殿 — 3D 关卡设计垂直切片</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #080d18; font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #f8fafc;
+    }
+    #game-container {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+    }
+    canvas { display: block; }
+    .glass-panel {
+      background: rgba(10, 16, 28, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.42);
+    }
+    .solar-btn {
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, border-color 0.18s ease;
+    }
+    .solar-btn.active {
+      transform: translateY(-2px);
+      box-shadow: 0 0 20px rgba(251, 191, 36, 0.42);
+      border-color: rgba(255, 255, 255, 0.88);
+    }
+    .solar-btn:disabled {
+      opacity: 0.35; cursor: not-allowed; filter: grayscale(0.8);
+    }
+    .fade-banner {
+      transition: opacity 0.35s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: opacity, transform;
+    }
+    input[type="range"] {
+      accent-color: #fbbf24;
+    }
+    .touch-pad {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- Title / Start Overlay -->
+  <div id="start-overlay" class="fixed inset-0 z-40 flex flex-col items-center justify-center p-6 transition-opacity duration-700" style="background: radial-gradient(circle at 50% 35%, rgba(12,18,34,0.28) 0%, rgba(6,10,18,0.82) 100%);">
+    <div class="max-w-xl w-full text-center space-y-5">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs tracking-widest uppercase border border-amber-300/40 bg-amber-400/10 text-amber-200">
+        <span>3D Level Design Vertical Slice</span>
+        <span>·</span>
+        <span>Shadow-to-Solid</span>
+      </div>
+      <h1 class="text-4xl sm:text-5xl font-light tracking-[0.22em] text-white drop-shadow-lg">
+        SOLARIS MONOLITH
+      </h1>
+      <p class="text-sm sm:text-base tracking-widest text-slate-200 font-light">
+        巨构光影圣殿 · 平行光影实体化 3D 关卡原型
+      </p>
+      <p class="text-xs sm:text-sm text-slate-300/90 leading-relaxed max-w-md mx-auto">
+        拨动太阳方位角，让巨构方碑的投影实体化为可行走的影桥。利用高低差、立体视线引导与单向近路回环，在 2–3 分钟内登顶中央圣坛。
+      </p>
+      <div class="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-200/90 pt-1">
+        <span class="px-2.5 py-1 rounded bg-white/10 border border-white/15">WASD / 方向键 移动</span>
+        <span class="px-2.5 py-1 rounded bg-white/10 border border-white/15">Space 跳跃</span>
+        <span class="px-2.5 py-1 rounded bg-white/10 border border-white/15">Q / E 或 1-3 切换日照</span>
+        <span class="px-2.5 py-1 rounded bg-white/10 border border-white/15">右键拖拽 微调视角</span>
+      </div>
+      <div class="pt-4 flex flex-wrap items-center justify-center gap-3">
+        <button id="btn-start-game" class="px-8 py-3.5 rounded-full bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400 text-slate-950 font-semibold tracking-widest text-sm shadow-lg shadow-amber-500/30 hover:scale-105 active:scale-95 transition">
+          进入圣殿 · PLAY
+        </button>
+        <button id="btn-open-blueprint-start" class="px-5 py-3.5 rounded-full glass-panel text-slate-100 hover:bg-white/15 text-xs tracking-wider transition">
+          预览俯视动线蓝图
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Bar HUD -->
+  <div id="hud-top" class="fixed top-3 left-3 right-3 z-20 flex items-start justify-between gap-2 pointer-events-none opacity-0 transition-opacity duration-500">
+    <!-- Left: Zone & Objective -->
+    <div class="glass-panel rounded-2xl px-4 py-2.5 pointer-events-auto max-w-xs sm:max-w-sm">
+      <div class="flex items-center gap-2">
+        <span id="zone-badge" class="w-2 h-2 rounded-full bg-amber-300 shadow-[0_0_8px_#fcd34d]"></span>
+        <span id="zone-title" class="text-xs font-semibold tracking-wider text-amber-200 uppercase">区域一 · 起 · 断桥初见</span>
+      </div>
+      <p id="objective-text" class="text-xs text-slate-200/90 mt-1 leading-snug">
+        靠近前方「第一座日晷」激活太阳投影，踏影渡过断崖。
+      </p>
+    </div>
+
+    <!-- Right: Utility Buttons -->
+    <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap justify-end">
+      <button id="btn-blueprint" title="生成并导出作品集俯视动线蓝图" class="glass-panel hover:bg-white/15 text-xs px-3 py-2 rounded-xl text-amber-200 font-medium transition flex items-center gap-1.5">
+        <span>📐</span><span class="hidden sm:inline">俯视蓝图</span>
+      </button>
+      <button id="btn-toggle-hud" title="策划 3C 调试与量化面板 (H)" class="glass-panel hover:bg-white/15 text-xs px-3 py-2 rounded-xl text-slate-100 transition flex items-center gap-1.5">
+        <span>⚙️</span><span class="hidden sm:inline">3C 面板</span>
+      </button>
+      <button id="btn-respawn" title="回到当前检查点 (R)" class="glass-panel hover:bg-white/15 text-xs px-3 py-2 rounded-xl text-slate-100 transition">
+        ↺ <span class="hidden sm:inline">复位</span>
+      </button>
+      <button id="btn-mute" title="开关合成氛围音效 (M)" class="glass-panel hover:bg-white/15 text-xs px-3 py-2 rounded-xl text-slate-100 transition">
+        🔊
+      </button>
+    </div>
+  </div>
+
+  <!-- Center Notification Toast (No backdrop-filter for zero GPU composite stall) -->
+  <div id="center-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none opacity-0 -translate-y-2 fade-banner">
+    <div class="px-5 py-2.5 rounded-full text-center border border-amber-300/40 bg-slate-950/85 shadow-xl">
+      <div id="banner-title" class="text-xs sm:text-sm font-medium tracking-widest text-amber-200"></div>
+      <div id="banner-sub" class="text-[11px] text-slate-300 mt-0.5"></div>
+    </div>
+  </div>
+
+  <!-- Collapsible Design Telemetry & 3C Tuning Panel -->
+  <div id="design-panel" class="fixed top-16 right-3 z-30 w-72 glass-panel rounded-2xl p-4 text-xs space-y-3 hidden">
+    <div class="flex items-center justify-between border-b border-white/10 pb-2">
+      <span class="font-semibold tracking-wider text-amber-200">策划量化 & 3C 调试面板</span>
+      <button id="btn-close-panel" class="text-slate-400 hover:text-white px-1">✕</button>
+    </div>
+    <div class="grid grid-cols-2 gap-2 text-[11px]">
+      <div class="bg-white/5 rounded-lg p-2">
+        <div class="text-slate-400">通关计时</div>
+        <div id="stat-time" class="text-sm font-mono text-white mt-0.5">00:00.0</div>
+      </div>
+      <div class="bg-white/5 rounded-lg p-2">
+        <div class="text-slate-400">当前海拔 (Y)</div>
+        <div id="stat-elev" class="text-sm font-mono text-sky-300 mt-0.5">0.0 m</div>
+      </div>
+      <div class="bg-white/5 rounded-lg p-2">
+        <div class="text-slate-400">切光 / 坠落</div>
+        <div id="stat-counts" class="text-sm font-mono text-amber-300 mt-0.5">0 / 0</div>
+      </div>
+      <div class="bg-white/5 rounded-lg p-2">
+        <div class="text-slate-400">区域二近路</div>
+        <div id="stat-shortcut" class="text-sm font-mono text-slate-300 mt-0.5">未解锁</div>
+      </div>
+    </div>
+    <div class="space-y-2 pt-1 border-t border-white/10">
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="text-slate-300">移动速度 (Move Speed)</span>
+        <span id="val-speed" class="font-mono text-amber-200">7.4</span>
+      </div>
+      <input id="slider-speed" type="range" min="5.5" max="12.5" step="0.2" value="7.4" class="w-full h-1.5" />
+
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="text-slate-300">起跳初速 (Jump Vel)</span>
+        <span id="val-jump" class="font-mono text-amber-200">10.8</span>
+      </div>
+      <input id="slider-jump" type="range" min="8.5" max="14.5" step="0.2" value="10.8" class="w-full h-1.5" />
+
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="text-slate-300">重力加速度 (Gravity)</span>
+        <span id="val-grav" class="font-mono text-amber-200">20.5</span>
+      </div>
+      <input id="slider-grav" type="range" min="14" max="34" step="0.5" value="20.5" class="w-full h-1.5" />
+
+      <button id="btn-reset-3c" class="w-full mt-1 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 transition">
+        恢复默认 3C 参数
+      </button>
+    </div>
+  </div>
+
+  <!-- Bottom Solar Dial Control Bar -->
+  <div id="hud-bottom" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none opacity-0 transition-opacity duration-500 flex flex-col items-center gap-2 w-full max-w-md px-3">
+    <div id="solar-hint" class="text-[11px] text-slate-200/85 tracking-wider bg-slate-950/75 px-3 py-1 rounded-full border border-white/10">
+      按 Q / E 或点击切换太阳方位角
+    </div>
+    <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1.5 pointer-events-auto">
+      <button id="btn-angle-0" data-angle="0" class="solar-btn px-3.5 py-2 rounded-xl border border-transparent text-xs flex items-center gap-2 bg-sky-400/15 text-sky-100 hover:bg-sky-400/25">
+        <span class="w-2.5 h-2.5 rounded-full bg-sky-300 shadow-[0_0_8px_#7dd3fc]"></span>
+        <span>1 · 晨白 45°</span>
+      </button>
+      <button id="btn-angle-1" data-angle="1" class="solar-btn px-3.5 py-2 rounded-xl border border-transparent text-xs flex items-center gap-2 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]"></span>
+        <span>2 · 炽金 135°</span>
+      </button>
+      <button id="btn-angle-2" data-angle="2" class="solar-btn px-3.5 py-2 rounded-xl border border-transparent text-xs flex items-center gap-2 bg-indigo-400/15 text-indigo-100 hover:bg-indigo-400/25">
+        <span class="w-2.5 h-2.5 rounded-full bg-violet-400 shadow-[0_0_8px_#a78bfa]"></span>
+        <span>3 · 暮蓝 225°</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Mobile / Touch Controls -->
+  <div id="touch-controls" class="fixed bottom-24 left-4 right-4 z-20 hidden justify-between items-end pointer-events-none">
+    <div class="grid grid-cols-3 gap-1.5 pointer-events-auto touch-pad">
+      <div></div>
+      <button id="touch-up" class="w-12 h-12 rounded-xl glass-panel text-white text-lg active:bg-white/30">▲</button>
+      <div></div>
+      <button id="touch-left" class="w-12 h-12 rounded-xl glass-panel text-white text-lg active:bg-white/30">◀</button>
+      <button id="touch-down" class="w-12 h-12 rounded-xl glass-panel text-white text-lg active:bg-white/30">▼</button>
+      <button id="touch-right" class="w-12 h-12 rounded-xl glass-panel text-white text-lg active:bg-white/30">▶</button>
+    </div>
+    <button id="touch-jump" class="w-16 h-16 rounded-full glass-panel border-amber-300/50 text-amber-200 font-semibold text-xs pointer-events-auto active:bg-amber-400/30">
+      JUMP
+    </button>
+  </div>
+
+  <!-- Victory Overlay -->
+  <div id="victory-overlay" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-slate-950/70">
+    <div class="glass-panel rounded-3xl max-w-md w-full p-6 text-center space-y-5 border-amber-300/35">
+      <div class="inline-block px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/40 text-amber-200 text-xs tracking-widest uppercase">
+        Summit Reached · 圣坛合拢
+      </div>
+      <h2 class="text-2xl font-light tracking-[0.18em] text-white">三光归一 · 关卡完成</h2>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        你已完成「巨构光影圣殿」全部 3 个立体区域的探索。下方数据与俯视动线蓝图可直接用于你的游戏策划作品集。
+      </p>
+      <div class="grid grid-cols-3 gap-2.5 text-center">
+        <div class="bg-white/5 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">通关耗时</div>
+          <div id="vic-time" class="text-base font-mono text-amber-300 mt-1">00:00</div>
+        </div>
+        <div class="bg-white/5 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">切光次数</div>
+          <div id="vic-shifts" class="text-base font-mono text-sky-300 mt-1">0</div>
+        </div>
+        <div class="bg-white/5 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">近路回环</div>
+          <div id="vic-shortcut" class="text-base font-mono text-emerald-300 mt-1">已解锁</div>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-2.5 pt-2">
+        <button id="btn-vic-blueprint" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 text-slate-950 font-semibold text-xs tracking-wider hover:brightness-110 transition">
+          📐 导出俯视动线蓝图 (PNG)
+        </button>
+        <button id="btn-vic-replay" class="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs tracking-wider transition">
+          再玩一次
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Blueprint Exporter Modal -->
+  <div id="blueprint-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/85">
+    <div class="glass-panel rounded-3xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden border-white/20">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
+        <div>
+          <h3 class="text-sm font-semibold tracking-wider text-amber-200">关卡俯视动线、高低差与视线引导设计图</h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">由 levelData 实机坐标 + 你的真实游玩轨迹实时渲染，可直接放入简历作品集</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-download-blueprint" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs transition">
+            ⬇ 下载高清 PNG
+          </button>
+          <button id="btn-close-blueprint" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs transition">
+            关闭
+          </button>
+        </div>
+      </div>
+      <div class="p-4 overflow-auto flex-1 flex items-center justify-center bg-slate-950/60">
+        <canvas id="blueprint-canvas" width="1280" height="820" class="max-w-full h-auto rounded-xl border border-white/15 shadow-2xl"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    // =========================================================================
+    // 1. DATA-DRIVEN LEVEL SPECIFICATION (levelData)
+    // =========================================================================
+    const SOLAR_PRESETS = [
+      {
+        id: 0,
+        name: '晨白 · DAWN (45°)',
+        shortName: '晨白 45°',
+        dir: new THREE.Vector3(0.62, 0.78, 0.42).normalize(),
+        skyTop: new THREE.Color('#2d5b88'),
+        skyHorizon: new THREE.Color('#dcebf7'),
+        fogColor: new THREE.Color('#c8dff2'),
+        fogDensity: 0.0098,
+        sunColor: new THREE.Color('#fff9ec'),
+        sunIntensity: 1.65,
+        rimColor: new THREE.Color('#7dd3fc'),
+        hemiSky: new THREE.Color('#eef7ff'),
+        hemiGround: new THREE.Color('#475c7a'),
+        bridgeEdge: new THREE.Color('#38bdf8'),
+        orbColor: new THREE.Color('#fffbe0'),
+        shaftColor: new THREE.Color('#bae6fd'),
+        abyssColor: new THREE.Color('#8ab4d8'),
+        chord: [261.63, 329.63, 392.00, 523.25]
+      },
+      {
+        id: 1,
+        name: '炽金 · AMBER (135°)',
+        shortName: '炽金 135°',
+        dir: new THREE.Vector3(-0.68, 0.68, 0.38).normalize(),
+        skyTop: new THREE.Color('#1d122b'),
+        skyHorizon: new THREE.Color('#d97742'),
+        fogColor: new THREE.Color('#783a3e'),
+        fogDensity: 0.0112,
+        sunColor: new THREE.Color('#ffbe6b'),
+        sunIntensity: 1.85,
+        rimColor: new THREE.Color('#f472b6'),
+        hemiSky: new THREE.Color('#ffd096'),
+        hemiGround: new THREE.Color('#351a2e'),
+        bridgeEdge: new THREE.Color('#fbbf24'),
+        orbColor: new THREE.Color('#ffb347'),
+        shaftColor: new THREE.Color('#fdba74'),
+        abyssColor: new THREE.Color('#6b2d3c'),
+        chord: [220.00, 277.18, 329.63, 440.00]
+      },
+      {
+        id: 2,
+        name: '暮蓝 · TWILIGHT (225°)',
+        shortName: '暮蓝 225°',
+        dir: new THREE.Vector3(-0.52, 0.74, -0.58).normalize(),
+        skyTop: new THREE.Color('#050914'),
+        skyHorizon: new THREE.Color('#1d3560'),
+        fogColor: new THREE.Color('#132445'),
+        fogDensity: 0.0118,
+        sunColor: new THREE.Color('#a5ccff'),
+        sunIntensity: 1.55,
+        rimColor: new THREE.Color('#818cf8'),
+        hemiSky: new THREE.Color('#7ca3f2'),
+        hemiGround: new THREE.Color('#0f172a'),
+        bridgeEdge: new THREE.Color('#a78bfa'),
+        orbColor: new THREE.Color('#d6e6ff'),
+        shaftColor: new THREE.Color('#a5b4fc'),
+        abyssColor: new THREE.Color('#162a52'),
+        chord: [196.00, 246.94, 293.66, 369.99]
+      }
+    ];
+
+    const LEVEL_PLATFORMS = [
+      { id: 'spawn', x: 0, topY: 0, z: 14, w: 8.5, h: 18, d: 12, zone: 1, label: '起点廊道' },
+      { id: 'courtyard_low', x: 0, topY: 0, z: -9, w: 13, h: 18, d: 10, zone: 1, label: '一层中庭' },
+      { id: 'z2_east_1', x: 9.8, topY: 0.8, z: -12.5, w: 6.2, h: 19, d: 6.4, zone: 2, label: '东侧基台' },
+      { id: 'z2_mid_relay', x: 11.2, topY: 2.6, z: -27.2, w: 6.4, h: 21, d: 6.2, zone: 2, label: '中继露台' },
+      { id: 'courtyard_high', x: -1.8, topY: 5.0, z: -34.0, w: 14.5, h: 23, d: 9.2, zone: 2, label: '二层回廊' },
+      { id: 'z3_island_1', x: 2.6, topY: 7.4, z: -48.6, w: 5.4, h: 14, d: 5.4, zone: 3, label: '悬空石岛 A' },
+      { id: 'z3_island_2', x: -1.6, topY: 9.4, z: -57.2, w: 4.6, h: 14, d: 4.6, zone: 3, label: '终局基石' },
+      { id: 'summit', x: 0, topY: 10.5, z: -65.5, w: 12.5, h: 29, d: 10.5, zone: 3, label: '终点圣坛' }
+    ];
+
+    const SHADOW_BRIDGES = [
+      { id: 'sb_1a', angle: 0, x: 0, topY: 0, z: 2.0, w: 4.6, h: 0.45, d: 12.6, zone: 1, casterH: 11.5 },
+      { id: 'sb_2a', angle: 0, x: 11.0, topY: 1.9, z: -19.8, w: 4.4, h: 0.45, d: 8.8, zone: 2, casterH: 12.5 },
+      { id: 'sb_2b1', angle: 1, x: 6.8, topY: 3.8, z: -30.0, w: 4.8, h: 0.45, d: 4.8, zone: 2, casterH: 11.0 },
+      { id: 'sb_2b2', angle: 1, x: 3.4, topY: 4.95, z: -32.2, w: 4.6, h: 0.45, d: 4.6, zone: 2, casterH: 12.0 },
+      { id: 'sb_3a', angle: 1, x: -1.2, topY: 6.2, z: -42.8, w: 4.6, h: 0.45, d: 7.8, zone: 3, casterH: 12.5 },
+      { id: 'sb_3b', angle: 2, x: 1.0, topY: 8.5, z: -53.2, w: 4.4, h: 0.45, d: 6.8, zone: 3, casterH: 12.0 },
+      { id: 'sb_3c', angle: 0, x: -0.6, topY: 10.3, z: -60.3, w: 4.8, h: 0.45, d: 4.6, zone: 3, casterH: 11.5 }
+    ];
+
+    const SHORTCUT_STEPS = [];
+    for (let i = 0; i < 6; i++) {
+      const t = i / 5;
+      SHORTCUT_STEPS.push({
+        id: 'shortcut_' + i,
+        x: -5.6,
+        topY: 0.8 + t * 4.1,
+        z: -15.4 - t * 12.8,
+        w: 3.4,
+        h: 0.55,
+        d: 2.7
+      });
+    }
+
+    const INTERACTABLES = {
+      sunDial1: { x: 2.5, y: 0, z: 9.6, radius: 2.2 },
+      shortcutPlate: { x: -6.2, y: 5.0, z: -30.5, radius: 1.9 },
+      goalPillar: { x: 0, y: 10.5, z: -65.5, radius: 2.6 }
+    };
+
+    const CHECKPOINTS = [
+      { zone: 1, x: 0, y: 0.1, z: 16.5 },
+      { zone: 2, x: 0, y: 0.1, z: -8.5 },
+      { zone: 3, x: -1.8, y: 5.1, z: -33.8 }
+    ];
+
+    const MEGASTRUCTURES = [
+      { x: -7.5, y: 8, z: 12, w: 2.4, h: 36, d: 2.4, cap: true },
+      { x: 7.5, y: 8, z: 12, w: 2.4, h: 36, d: 2.4, cap: true },
+      { x: -8.5, y: 11, z: 1, w: 2.8, h: 42, d: 2.8, cap: true },
+      { x: 8.5, y: 11, z: 1, w: 2.8, h: 42, d: 2.8, cap: true },
+      { x: -9.5, y: 12, z: -10, w: 3.2, h: 44, d: 3.2 },
+      { x: 9.5, y: 12, z: -10, w: 3.2, h: 44, d: 3.2 },
+      { x: 0, y: 24.5, z: -10, w: 22.5, h: 2.8, d: 3.2, goldBand: true },
+      { x: -24, y: 10, z: -24, w: 7, h: 68, d: 7 },
+      { x: 28, y: 14, z: -22, w: 8, h: 74, d: 6 },
+      { x: -28, y: 16, z: -52, w: 9, h: 82, d: 9 },
+      { x: 26, y: 18, z: -56, w: 8, h: 86, d: 8 },
+      { x: -14, y: 18, z: -76, w: 5, h: 78, d: 5 },
+      { x: 14, y: 18, z: -76, w: 5, h: 78, d: 5 },
+      { x: 0, y: 34, z: -76, w: 34, h: 3.5, d: 4.5, goldBand: true },
+      { x: -17, y: -12, z: 4, w: 5, h: 30, d: 5 },
+      { x: 18, y: -10, z: -38, w: 6, h: 34, d: 6 },
+      // Colossal Horizon Megalith Gate & Canyon Sentinels (Monumental Scale)
+      { x: -46, y: 26, z: -36, w: 12, h: 120, d: 12, cap: true },
+      { x: 48, y: 30, z: -44, w: 14, h: 128, d: 12, cap: true },
+      { x: -38, y: 38, z: -108, w: 16, h: 150, d: 14, cap: true },
+      { x: 38, y: 38, z: -108, w: 16, h: 150, d: 14, cap: true },
+      { x: 0, y: 82, z: -108, w: 96, h: 7.5, d: 12, goldBand: true },
+      { x: -64, y: 22, z: -85, w: 15, h: 118, d: 15 },
+      { x: 64, y: 24, z: -88, w: 15, h: 122, d: 15 }
+    ];
+
+    // Precomputed static collider cache (Zero per-frame allocation)
+    const STATIC_COLLIDERS = LEVEL_PLATFORMS.map(p => ({
+      minX: p.x - p.w / 2, maxX: p.x + p.w / 2,
+      minY: p.topY - p.h, maxY: p.topY,
+      minZ: p.z - p.d / 2, maxZ: p.z + p.d / 2
+    }));
+    const SHORTCUT_COLLIDERS = SHORTCUT_STEPS.map(s => ({
+      minX: s.x - s.w / 2, maxX: s.x + s.w / 2,
+      minY: s.topY - s.h, maxY: s.topY,
+      minZ: s.z - s.d / 2, maxZ: s.z + s.d / 2
+    }));
+
+    // =========================================================================
+    // 2. PROCEDURAL TEXTURES (Museum-Grade Architectural Stone & Obsidian)
+    // =========================================================================
+    function createBrutalistStoneTextures() {
+      const size = 256;
+      const colCanvas = document.createElement('canvas');
+      colCanvas.width = size; colCanvas.height = size;
+      const ctx = colCanvas.getContext('2d');
+
+      // Base warm ivory-white travertine tone
+      ctx.fillStyle = '#eceff4';
+      ctx.fillRect(0, 0, size, size);
+
+      // Subtle architectural micro-grain
+      for (let i = 0; i < 3600; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const v = 220 + Math.floor(Math.random() * 28);
+        ctx.fillStyle = `rgba(${v},${v + 2},${v + 5},0.35)`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+
+      // Subtle Monument-Valley architectural concrete seams
+      ctx.strokeStyle = 'rgba(130, 145, 165, 0.24)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, size - 2, size - 2);
+      ctx.beginPath();
+      ctx.moveTo(0, size / 2); ctx.lineTo(size, size / 2);
+      ctx.moveTo(size / 2, 0); ctx.lineTo(size / 2, size / 2);
+      ctx.stroke();
+
+      // Subtle bevel highlight
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(3, 3, size - 6, size - 6);
+
+      const map = new THREE.CanvasTexture(colCanvas);
+      map.wrapS = THREE.RepeatWrapping;
+      map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(2, 2);
+
+      // Bump map for crisp sculptural light catch
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = size; bumpCanvas.height = size;
+      const bctx = bumpCanvas.getContext('2d');
+      bctx.fillStyle = '#808080';
+      bctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 2500; i++) {
+        const g = 115 + Math.floor(Math.random() * 26);
+        bctx.fillStyle = `rgb(${g},${g},${g})`;
+        bctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
+      }
+      bctx.strokeStyle = '#303030';
+      bctx.lineWidth = 3;
+      bctx.strokeRect(1, 1, size - 2, size - 2);
+      bctx.beginPath();
+      bctx.moveTo(0, size / 2); bctx.lineTo(size, size / 2);
+      bctx.stroke();
+
+      const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+      bumpMap.wrapS = THREE.RepeatWrapping;
+      bumpMap.wrapT = THREE.RepeatWrapping;
+      bumpMap.repeat.set(2, 2);
+
+      return { map, bumpMap };
+    }
+
+    function createObsidianRuneTexture(hexColor) {
+      const size = 256;
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#070b14';
+      ctx.fillRect(0, 0, size, size);
+
+      // Geometric energy inlay lines
+      ctx.strokeStyle = hexColor;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(10, 10, size - 20, size - 20);
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 1.5;
+      for (let i = 32; i < size; i += 32) {
+        ctx.beginPath(); ctx.moveTo(i, 10); ctx.lineTo(i, size - 10); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(10, i); ctx.lineTo(size - 10, i); ctx.stroke();
+      }
+      // Center diamond sigil
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(size / 2, 36);
+      ctx.lineTo(size - 36, size / 2);
+      ctx.lineTo(size / 2, size - 36);
+      ctx.lineTo(36, size / 2);
+      ctx.closePath();
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function createGradientTexture(colorTop, colorMid, colorBottom) {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 256;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, colorTop);
+      g.addColorStop(0.5, colorMid);
+      g.addColorStop(1, colorBottom);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 256);
+      return new THREE.CanvasTexture(c);
+    }
+
+    function createRadialGlowTexture() {
+      const size = 128;
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+      g.addColorStop(0, 'rgba(255,255,255,1.0)');
+      g.addColorStop(0.25, 'rgba(255,244,214,0.65)');
+      g.addColorStop(0.6, 'rgba(255,215,140,0.18)');
+      g.addColorStop(1, 'rgba(255,215,140,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+      return new THREE.CanvasTexture(c);
+    }
+
+    // =========================================================================
+    // 3. PROCEDURAL WEB AUDIO SYNTH
+    // =========================================================================
+    const AudioSys = {
+      ctx: null,
+      muted: false,
+      init() {
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended') this.ctx.resume();
+          return;
+        }
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      },
+      playChord(freqs, duration = 2.4, gainPeak = 0.085) {
+        if (this.muted || !this.ctx) return;
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        const now = this.ctx.currentTime;
+        // Deep ceremonial bronze sub-bass swell
+        const sub = this.ctx.createOscillator();
+        const subG = this.ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(freqs[0] * 0.25, now);
+        sub.frequency.exponentialRampToValueAtTime(freqs[0] * 0.245, now + duration);
+        subG.gain.setValueAtTime(0.0001, now);
+        subG.gain.linearRampToValueAtTime(0.11, now + 0.14);
+        subG.gain.exponentialRampToValueAtTime(0.0001, now + duration * 1.15);
+        sub.connect(subG); subG.connect(this.ctx.destination);
+        sub.start(now); sub.stop(now + duration * 1.2);
+        freqs.forEach((f, idx) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = idx === 0 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(f, now);
+          osc.frequency.exponentialRampToValueAtTime(f * 1.002, now + duration);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(gainPeak / (idx * 0.45 + 1), now + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.04);
+        });
+      },
+      playJump() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(240, now);
+        osc.frequency.exponentialRampToValueAtTime(480, now + 0.13);
+        g.gain.setValueAtTime(0.055, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
+      },
+      playLand() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(110, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.08);
+        g.gain.setValueAtTime(0.065, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      },
+      playShortcut() {
+        this.playChord([293.66, 369.99, 440.00, 587.33, 739.99], 2.0, 0.1);
+      },
+      playVictory() {
+        this.playChord([261.63, 329.63, 392.00, 523.25, 659.25, 783.99], 3.2, 0.11);
+      }
+    };
+
+    // =========================================================================
+    // 4. GAME STATE & SMOOTH TRANSITION CONTROLLER
+    // =========================================================================
+    const state = {
+      started: false,
+      won: false,
+      dialUnlocked: false,
+      shortcutUnlocked: false,
+      activeAngle: 2,
+      prevAngle: 2,
+      targetAngle: 2,
+      sunTransitionT: 1.0, // 0 -> 1 snappy 0.42s cubic ease-out (zero endless lag!)
+      shockwaveT: 1.0,
+      zone: 1,
+      checkpointIdx: 0,
+      elapsedSec: 0,
+      shifts: 0,
+      falls: 0,
+      cinematicTimer: 0,
+      hudTimer: 0,
+      // Player 3C
+      pos: new THREE.Vector3(0, 0.1, 16.5),
+      vel: new THREE.Vector3(0, 0, 0),
+      facingYaw: Math.PI,
+      grounded: false,
+      coyoteTimer: 0,
+      jumpBufferTimer: 0,
+      squash: 1.0,
+      moveSpeed: 7.4,
+      jumpVel: 10.8,
+      gravity: 20.5,
+      camShake: 0,
+      camYawOffset: 0.22,
+      trail: [{ x: 0, y: 0, z: 16.5 }],
+      trailAccum: 0
+    };
+
+    const keys = { up: false, down: false, left: false, right: false };
+
+    // Scratch vectors (Zero per-frame GC allocation)
+    const _vForward = new THREE.Vector3();
+    const _vRight = new THREE.Vector3();
+    const _vUp = new THREE.Vector3(0, 1, 0);
+    const _vMove = new THREE.Vector3();
+    const _vCamPos = new THREE.Vector3();
+    const _vLook = new THREE.Vector3();
+    const _vSunDir = SOLAR_PRESETS[2].dir.clone();
+
+    // =========================================================================
+    // 5. THREE.JS SCENE, SKY SHADER, THREE-POINT LIGHTING & WORLD
+    // =========================================================================
+    const container = document.getElementById('game-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(SOLAR_PRESETS[2].fogColor.getHex(), SOLAR_PRESETS[2].fogDensity);
+
+    const camera = new THREE.PerspectiveCamera(53, window.innerWidth / window.innerHeight, 0.2, 460);
+    camera.position.set(14, 14, 30);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); // Crisp + Butter-smooth 60fps
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    // Procedural Atmospheric Sky Dome Shader (Zenith + Horizon + Solar Corona!)
+    const skyUniforms = {
+      uTopColor: { value: SOLAR_PRESETS[2].skyTop.clone() },
+      uHorizonColor: { value: SOLAR_PRESETS[2].skyHorizon.clone() },
+      uSunDir: { value: SOLAR_PRESETS[2].dir.clone() },
+      uSunColor: { value: SOLAR_PRESETS[2].orbColor.clone() }
+    };
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: skyUniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTopColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          float h = clamp(dir.y * 0.95 + 0.12, 0.0, 1.0);
+          vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.65));
+          float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
+          col += uSunColor * pow(sunAmt, 14.0) * 0.42;
+          col += uSunColor * pow(sunAmt, 160.0) * 0.85;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(260, 28, 20), skyMat);
+    scene.add(skyDome);
+
+    // Three-Point Stylized Lighting (Key Shadow + Hemisphere + Zero-Cost Rim Fill)
+    const hemiLight = new THREE.HemisphereLight(0x7ca3f2, 0x0f172a, 0.92);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xa5ccff, 1.55);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 1024;  // 4x faster than 2048 -> zero switch stutter!
+    sunLight.shadow.mapSize.height = 1024;
+    sunLight.shadow.camera.near = 6;
+    sunLight.shadow.camera.far = 175;
+    const dCam = 48;
+    sunLight.shadow.camera.left = -dCam;
+    sunLight.shadow.camera.right = dCam;
+    sunLight.shadow.camera.top = dCam;
+    sunLight.shadow.camera.bottom = -dCam;
+    sunLight.shadow.bias = -0.0006;
+    scene.add(sunLight);
+    scene.add(sunLight.target);
+    sunLight.target.position.set(0, 4, -24);
+
+    // Colored Rim Fill Light (Monument Valley shadow-face richness, no shadow map = 0 GPU cost)
+    const rimLight = new THREE.DirectionalLight(0x818cf8, 0.55);
+    rimLight.position.set(35, 22, 40);
+    scene.add(rimLight);
+
+    // Giant Glowing Sun Orb + Sprite Corona Halo
+    const sunGroup = new THREE.Group();
+    const sunOrbMat = new THREE.MeshBasicMaterial({ color: 0xd6e6ff, fog: false });
+    const sunOrb = new THREE.Mesh(new THREE.SphereGeometry(4.8, 24, 24), sunOrbMat);
+    sunGroup.add(sunOrb);
+    const sunRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, fog: false });
+    const sunRing = new THREE.Mesh(new THREE.RingGeometry(6.8, 7.2, 48), sunRingMat);
+    sunGroup.add(sunRing);
+    const sunGlowSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: createRadialGlowTexture(),
+      color: 0xd6e6ff,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false
+    }));
+    sunGlowSprite.scale.set(38, 38, 1);
+    sunGroup.add(sunGlowSprite);
+    scene.add(sunGroup);
+
+    // Luminous Abyss Cloud-Mirror Plane (Adds huge depth below the platforms)
+    const abyssMat = new THREE.MeshBasicMaterial({
+      color: SOLAR_PRESETS[2].abyssColor.clone(),
+      transparent: true,
+      opacity: 0.28
+    });
+    const abyssPlane = new THREE.Mesh(new THREE.PlaneGeometry(360, 360), abyssMat);
+    abyssPlane.rotation.x = -Math.PI / 2;
+    abyssPlane.position.set(0, -11.5, -24);
+    scene.add(abyssPlane);
+
+    // Diagonal Volumetric God-Ray Light Shafts (Align with active Sun Direction!)
+    const godRayTex = createGradientTexture('rgba(255,255,255,0)', 'rgba(255,255,255,0.16)', 'rgba(255,255,255,0)');
+    const godRayMat = new THREE.MeshBasicMaterial({
+      map: godRayTex,
+      color: SOLAR_PRESETS[2].shaftColor.clone(),
+      transparent: true,
+      opacity: 0.52,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const godRays = [];
+    const rayAnchors = [
+      new THREE.Vector3(-4, 16, 4),
+      new THREE.Vector3(6, 18, -18),
+      new THREE.Vector3(-5, 22, -42),
+      new THREE.Vector3(2, 24, -62)
+    ];
+    rayAnchors.forEach(pos => {
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 6.2, 72, 16, 1, true), godRayMat);
+      shaft.position.copy(pos);
+      scene.add(shaft);
+      godRays.push(shaft);
+    });
+
+    // Materials with Procedural Architectural Stone & Bump Map
+    const stoneTex = createBrutalistStoneTextures();
+    const matWhiteStone = new THREE.MeshStandardMaterial({
+      color: 0xf4f6fa,
+      map: stoneTex.map,
+      bumpMap: stoneTex.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.62,
+      metalness: 0.08
+    });
+    const matMegaStone = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      map: stoneTex.map,
+      bumpMap: stoneTex.bumpMap,
+      bumpScale: 0.12,
+      roughness: 0.76,
+      metalness: 0.06
+    });
+    const matEdgeLine = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18 });
+    const matGoldTrim = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.72,
+      roughness: 0.2,
+      metalness: 0.85
+    });
+
+    function addOutlinedBox(w, h, d, mat, parent, cast = true, receive = true) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = cast;
+      mesh.receiveShadow = receive;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), matEdgeLine);
+      mesh.add(edges);
+      parent.add(mesh);
+      return mesh;
+    }
+
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    // Build Static Platforms with Architectural Bevel Trim & Recessed Glow Strips
+    LEVEL_PLATFORMS.forEach(p => {
+      const mesh = addOutlinedBox(p.w, p.h, p.d, matWhiteStone, worldGroup, true, true);
+      mesh.position.set(p.x, p.topY - p.h / 2, p.z);
+
+      // Architectural stepped lip around every platform top
+      const lip = new THREE.Mesh(new THREE.BoxGeometry(p.w + 0.22, 0.24, p.d + 0.22), matMegaStone);
+      lip.position.set(p.x, p.topY - 0.14, p.z);
+      lip.receiveShadow = true;
+      worldGroup.add(lip);
+
+      if (p.id === 'spawn' || p.id === 'courtyard_high' || p.id === 'summit') {
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(p.w + 0.28, 0.08, p.d + 0.28), matGoldTrim);
+        trim.position.set(p.x, p.topY - 0.05, p.z);
+        worldGroup.add(trim);
+      }
+    });
+
+    // Build Megastructures with Monumental Capitals & Gold Solar Bands
+    MEGASTRUCTURES.forEach(m => {
+      const mesh = addOutlinedBox(m.w, m.h, m.d, matMegaStone, worldGroup, true, true);
+      mesh.position.set(m.x, m.y, m.z);
+      if (m.cap) {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(m.w + 0.6, 0.5, m.d + 0.6), matGoldTrim);
+        cap.position.set(m.x, m.y + m.h / 2 - 1.5, m.z);
+        worldGroup.add(cap);
+      }
+      if (m.goldBand) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(m.w + 0.2, 0.35, m.d + 0.2), matGoldTrim);
+        band.position.set(m.x, m.y, m.z);
+        worldGroup.add(band);
+      }
+    });
+
+    // Colossal Floating Sacred Rings & Orbiting Obelisk Shards
+    const sacredRings = [];
+    const ringConfigs = [
+      { r: 17, tube: 0.26, x: 0, y: 21, z: -65.5, rx: 0.3, ry: 0, speed: 0.08 },
+      { r: 26, tube: 0.2, x: 0, y: 24, z: -65.5, rx: -0.45, ry: 0.4, speed: -0.055 },
+      { r: 39, tube: 0.28, x: 0, y: 30, z: -76, rx: 0.22, ry: -0.3, speed: 0.032 },
+      { r: 52, tube: 0.22, x: 0, y: 34, z: -76, rx: -0.35, ry: 0.5, speed: -0.022 },
+      { r: 13.5, tube: 0.2, x: 0, y: 15.5, z: -22, rx: 0.18, ry: 0.2, speed: 0.06 }
+    ];
+    ringConfigs.forEach(rc => {
+      const torus = new THREE.Mesh(
+        new THREE.TorusGeometry(rc.r, rc.tube, 12, 64),
+        new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.8 })
+      );
+      torus.position.set(rc.x, rc.y, rc.z);
+      torus.rotation.set(rc.rx, rc.ry, 0);
+      scene.add(torus);
+      sacredRings.push({ mesh: torus, speed: rc.speed });
+    });
+
+    // Build Shadow Bridges (Obsidian Rune Texture + Fast Snappy Materialization)
+    const obsidianTexByAngle = [
+      createObsidianRuneTexture('#38bdf8'),
+      createObsidianRuneTexture('#fbbf24'),
+      createObsidianRuneTexture('#a78bfa')
+    ];
+    const shadowBridgeObjects = [];
+    SHADOW_BRIDGES.forEach(sb => {
+      const preset = SOLAR_PRESETS[sb.angle];
+      const bridgeGroup = new THREE.Group();
+      bridgeGroup.position.set(sb.x, sb.topY - sb.h / 2, sb.z);
+
+      const bridgeMat = new THREE.MeshStandardMaterial({
+        color: 0x0b1120,
+        map: obsidianTexByAngle[sb.angle],
+        emissive: preset.bridgeEdge.clone(),
+        emissiveMap: obsidianTexByAngle[sb.angle],
+        emissiveIntensity: 0.55,
+        roughness: 0.14,
+        metalness: 0.65,
+        transparent: true,
+        opacity: 0.0
+      });
+      const bodyGeo = new THREE.BoxGeometry(sb.w, sb.h, sb.d);
+      const bodyMesh = new THREE.Mesh(bodyGeo, bridgeMat);
+      bodyMesh.receiveShadow = true;
+      bridgeGroup.add(bodyMesh);
+
+      const rimMat = new THREE.LineBasicMaterial({
+        color: preset.bridgeEdge,
+        transparent: true,
+        opacity: 0.0
+      });
+      const rim = new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeo), rimMat);
+      rim.scale.set(1.005, 1.05, 1.005);
+      bridgeGroup.add(rim);
+
+      const ghostMat = new THREE.LineBasicMaterial({
+        color: preset.bridgeEdge,
+        transparent: true,
+        opacity: 0.22
+      });
+      const ghost = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sb.w, 0.06, sb.d)), ghostMat);
+      ghost.position.y = sb.h / 2;
+      bridgeGroup.add(ghost);
+      scene.add(bridgeGroup);
+
+      // Overhead Floating Monolith Caster aligned to exact solar vector
+      const casterPos = new THREE.Vector3(sb.x, sb.topY, sb.z).addScaledVector(preset.dir, sb.casterH);
+      const casterGroup = new THREE.Group();
+      casterGroup.position.copy(casterPos);
+      addOutlinedBox(sb.w * 0.92, 1.65, sb.d * 0.92, matWhiteStone, casterGroup, true, true);
+
+      const bandMat = new THREE.MeshStandardMaterial({
+        color: preset.bridgeEdge,
+        emissive: preset.bridgeEdge,
+        emissiveIntensity: 1.15,
+        roughness: 0.18
+      });
+      const band = new THREE.Mesh(new THREE.BoxGeometry(sb.w * 0.96, 0.26, sb.d * 0.96), bandMat);
+      casterGroup.add(band);
+      scene.add(casterGroup);
+
+      shadowBridgeObjects.push({
+        data: sb,
+        collider: {
+          minX: sb.x - sb.w / 2, maxX: sb.x + sb.w / 2,
+          minY: sb.topY - sb.h, maxY: sb.topY,
+          minZ: sb.z - sb.d / 2, maxZ: sb.z + sb.d / 2
+        },
+        bridgeGroup,
+        bridgeMat,
+        rimMat,
+        ghostMat,
+        casterGroup,
+        baseCasterY: casterPos.y,
+        solidFactor: 0
+      });
+    });
+
+    // Expanding Solar Shockwave Ring (Instant visceral feedback when switching angles!)
+    const shockwaveMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const shockwaveMesh = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.35, 48), shockwaveMat);
+    shockwaveMesh.rotation.x = -Math.PI / 2;
+    scene.add(shockwaveMesh);
+
+    // Build Shortcut Staircase
+    const shortcutMeshes = [];
+    SHORTCUT_STEPS.forEach(st => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        map: stoneTex.map,
+        emissive: 0x10b981,
+        emissiveIntensity: 0.2,
+        roughness: 0.45,
+        transparent: true,
+        opacity: 0.0
+      });
+      const mesh = addOutlinedBox(st.w, st.h, st.d, mat, worldGroup, true, true);
+      mesh.position.set(st.x, st.topY - st.h / 2 - 4, st.z);
+      shortcutMeshes.push({ data: st, mesh, mat, progress: 0 });
+    });
+
+    // Interactables: Sun Dial 1, Shortcut Plate, Summit Goal Pillar
+    const sunDialGroup = new THREE.Group();
+    sunDialGroup.position.set(INTERACTABLES.sunDial1.x, INTERACTABLES.sunDial1.y, INTERACTABLES.sunDial1.z);
+    const dialBase = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 0.5, 24), matWhiteStone);
+    dialBase.position.y = 0.25;
+    sunDialGroup.add(dialBase);
+    const dialOrb = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.46, 0),
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.5, roughness: 0.1 })
+    );
+    dialOrb.position.y = 1.35;
+    sunDialGroup.add(dialOrb);
+    const dialRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.15, 1.35, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    dialRing.rotation.x = -Math.PI / 2;
+    dialRing.position.y = 0.06;
+    sunDialGroup.add(dialRing);
+    scene.add(sunDialGroup);
+
+    const shortcutPlateGroup = new THREE.Group();
+    shortcutPlateGroup.position.set(INTERACTABLES.shortcutPlate.x, INTERACTABLES.shortcutPlate.y, INTERACTABLES.shortcutPlate.z);
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 1.0 });
+    const plateMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.35, 0.18, 24), plateMat);
+    plateMesh.position.y = 0.09;
+    shortcutPlateGroup.add(plateMesh);
+    const plateHalo = new THREE.Mesh(
+      new THREE.RingGeometry(1.45, 1.65, 32),
+      new THREE.MeshBasicMaterial({ color: 0x6ee7b7, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+    );
+    plateHalo.rotation.x = -Math.PI / 2;
+    plateHalo.position.y = 0.05;
+    shortcutPlateGroup.add(plateHalo);
+    scene.add(shortcutPlateGroup);
+
+    // Summit Goal Light Pillar (Multi-layer Volumetric Additive Beam)
+    const pillarTex = createGradientTexture('rgba(251, 191, 36, 0)', 'rgba(251, 191, 36, 0.42)', 'rgba(255,255,255,0.95)');
+    const goalGroup = new THREE.Group();
+    goalGroup.position.set(INTERACTABLES.goalPillar.x, INTERACTABLES.goalPillar.y, INTERACTABLES.goalPillar.z);
+    const innerBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.7, 1.3, 95, 24, 1, true),
+      new THREE.MeshBasicMaterial({ map: pillarTex, color: 0xfef08a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+    );
+    innerBeam.position.y = 47.5;
+    goalGroup.add(innerBeam);
+    const outerBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.0, 3.8, 105, 24, 1, true),
+      new THREE.MeshBasicMaterial({ map: pillarTex, color: 0xf59e0b, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+    );
+    outerBeam.position.y = 52.5;
+    goalGroup.add(outerBeam);
+    const goalRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.1, 2.5, 48),
+      new THREE.MeshBasicMaterial({ color: 0xfde68a, side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
+    );
+    goalRing.rotation.x = -Math.PI / 2;
+    goalRing.position.y = 0.08;
+    goalGroup.add(goalRing);
+    // Ascending glowing halo rings rising up the Goal Light Pillar
+    const goalHalos = [];
+    for (let i = 0; i < 4; i++) {
+      const hMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(2.6 + i * 0.45, 0.07, 8, 48),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      hMesh.rotation.x = Math.PI / 2;
+      hMesh.position.y = i * 16;
+      goalGroup.add(hMesh);
+      goalHalos.push(hMesh);
+    }
+    scene.add(goalGroup);
+
+    // 24 Slowly Levitating Brutalist Monolith Shards (Cinematic Depth & Scale)
+    const floatingShards = [];
+    const shardGeo = new THREE.BoxGeometry(1, 1, 1);
+    for (let i = 0; i < 24; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const sx = side * (16 + (i * 7 % 26));
+      const sy = 4 + (i * 11 % 34);
+      const sz = 10 - i * 3.8;
+      const shard = new THREE.Mesh(shardGeo, matMegaStone);
+      shard.scale.set(1.1 + (i % 3) * 0.8, 3.2 + (i % 4) * 2.1, 1.1 + (i % 2) * 0.7);
+      shard.position.set(sx, sy, sz);
+      shard.rotation.set((i % 5) * 0.08, i * 0.4, (i % 3) * 0.06);
+      scene.add(shard);
+      floatingShards.push({ mesh: shard, baseY: sy, phase: i * 0.7, speed: 0.28 + (i % 3) * 0.09 });
+    }
+
+    // Floating Atmospheric Light Motes
+    const particleCount = 280;
+    const pPositions = new Float32Array(particleCount * 3);
+    for (let i = 0; i < particleCount; i++) {
+      pPositions[i * 3] = (Math.random() - 0.5) * 85;
+      pPositions[i * 3 + 1] = Math.random() * 42 - 12;
+      pPositions[i * 3 + 2] = Math.random() * 110 - 80;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+    const pMat = new THREE.PointsMaterial({
+      color: 0xfef3c7,
+      size: 0.32,
+      transparent: true,
+      opacity: 0.68,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const particleSystem = new THREE.Points(pGeo, pMat);
+    scene.add(particleSystem);
+
+    // =========================================================================
+    // 6. PLAYER CHARACTER + GROUND PROJECTION RING
+    // =========================================================================
+    const playerGroup = new THREE.Group();
+    const playerBodyMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfde68a,
+      emissiveIntensity: 0.62,
+      roughness: 0.18,
+      metalness: 0.15
+    });
+    const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.15, 6), playerBodyMat);
+    cloak.position.y = 0.58;
+    cloak.castShadow = true;
+    playerGroup.add(cloak);
+
+    const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 1), playerBodyMat);
+    head.position.y = 1.32;
+    head.castShadow = true;
+    playerGroup.add(head);
+
+    const playerHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.36, 0.038, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+    );
+    playerHalo.rotation.x = Math.PI / 2;
+    playerHalo.position.y = 1.48;
+    playerGroup.add(playerHalo);
+
+    const playerLight = new THREE.PointLight(0xfde68a, 1.25, 9.5);
+    playerLight.position.y = 1.25;
+    playerGroup.add(playerLight);
+    scene.add(playerGroup);
+
+    const landingRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.38, 0.54, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false })
+    );
+    landingRing.rotation.x = -Math.PI / 2;
+    scene.add(landingRing);
+
+    // =========================================================================
+    // 7. DETERMINISTIC ZERO-ALLOCATION COLLISION & 3C ENGINE
+    // =========================================================================
+    const activeCollidersBuf = [];
+    function refreshActiveColliders() {
+      activeCollidersBuf.length = 0;
+      for (let i = 0; i < STATIC_COLLIDERS.length; i++) activeCollidersBuf.push(STATIC_COLLIDERS[i]);
+      for (let i = 0; i < shadowBridgeObjects.length; i++) {
+        if (shadowBridgeObjects[i].solidFactor > 0.12) {
+          activeCollidersBuf.push(shadowBridgeObjects[i].collider);
+        }
+      }
+      if (state.shortcutUnlocked) {
+        for (let i = 0; i < SHORTCUT_COLLIDERS.length; i++) activeCollidersBuf.push(SHORTCUT_COLLIDERS[i]);
+      }
+      return activeCollidersBuf;
+    }
+
+    function updatePlayer3C(dt) {
+      if (!state.started || state.won) return;
+
+      const colliders = refreshActiveColliders();
+      const radius = 0.36;
+      const stepHeight = 0.45;
+
+      camera.getWorldDirection(_vForward);
+      _vForward.y = 0;
+      if (_vForward.lengthSq() < 0.0001) _vForward.set(0, 0, -1);
+      _vForward.normalize();
+      _vRight.crossVectors(_vForward, _vUp).normalize();
+
+      _vMove.set(0, 0, 0);
+      if (keys.up) _vMove.add(_vForward);
+      if (keys.down) _vMove.sub(_vForward);
+      if (keys.right) _vMove.add(_vRight);
+      if (keys.left) _vMove.sub(_vRight);
+      if (_vMove.lengthSq() > 0) _vMove.normalize();
+
+      const accel = state.grounded ? 55 : 36;
+      const decel = state.grounded ? 42 : 12;
+      const rate = _vMove.lengthSq() > 0 ? accel : decel;
+      state.vel.x += (_vMove.x * state.moveSpeed - state.vel.x) * Math.min(1, rate * dt);
+      state.vel.z += (_vMove.z * state.moveSpeed - state.vel.z) * Math.min(1, rate * dt);
+
+      if (_vMove.lengthSq() > 0.01) {
+        const targetYaw = Math.atan2(_vMove.x, _vMove.z);
+        let diff = targetYaw - state.facingYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        state.facingYaw += diff * Math.min(1, 14 * dt);
+      }
+
+      if (state.grounded) state.coyoteTimer = 0.14;
+      else state.coyoteTimer = Math.max(0, state.coyoteTimer - dt);
+
+      if (state.jumpBufferTimer > 0) {
+        state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
+        if (state.coyoteTimer > 0) {
+          state.vel.y = state.jumpVel;
+          state.grounded = false;
+          state.coyoteTimer = 0;
+          state.jumpBufferTimer = 0;
+          state.squash = 1.28;
+          AudioSys.playJump();
+        }
+      }
+
+      state.vel.y -= state.gravity * dt;
+      if (state.vel.y < -36) state.vel.y = -36;
+
+      const prevY = state.pos.y;
+      state.pos.x += state.vel.x * dt;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (state.pos.y + 1.4 > c.minY && state.pos.y + stepHeight < c.maxY &&
+            state.pos.z + radius > c.minZ && state.pos.z - radius < c.maxZ) {
+          if (state.pos.x + radius > c.minX && state.pos.x - radius < c.maxX) {
+            if (state.vel.x > 0) state.pos.x = c.minX - radius;
+            else if (state.vel.x < 0) state.pos.x = c.maxX + radius;
+            state.vel.x = 0;
+          }
+        }
+      }
+
+      state.pos.z += state.vel.z * dt;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (state.pos.y + 1.4 > c.minY && state.pos.y + stepHeight < c.maxY &&
+            state.pos.x + radius > c.minX && state.pos.x - radius < c.maxX) {
+          if (state.pos.z + radius > c.minZ && state.pos.z - radius < c.maxZ) {
+            if (state.vel.z > 0) state.pos.z = c.minZ - radius;
+            else if (state.vel.z < 0) state.pos.z = c.maxZ + radius;
+            state.vel.z = 0;
+          }
+        }
+      }
+
+      const wasGrounded = state.grounded;
+      state.pos.y += state.vel.y * dt;
+      state.grounded = false;
+
+      let highestFloor = -999;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (state.pos.x + radius > c.minX && state.pos.x - radius < c.maxX &&
+            state.pos.z + radius > c.minZ && state.pos.z - radius < c.maxZ) {
+          if (prevY >= c.maxY - stepHeight - 0.15 && state.pos.y <= c.maxY + 0.05 && state.vel.y <= 0.5) {
+            if (c.maxY > highestFloor) highestFloor = c.maxY;
+          }
+        }
+      }
+
+      if (highestFloor > -900) {
+        if (!wasGrounded && state.vel.y < -5) {
+          state.squash = 0.76;
+          AudioSys.playLand();
+        }
+        state.pos.y = highestFloor;
+        state.vel.y = 0;
+        state.grounded = true;
+      }
+
+      // Ground projection landing ring
+      let shadowY = -999;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (state.pos.x >= c.minX && state.pos.x <= c.maxX &&
+            state.pos.z >= c.minZ && state.pos.z <= c.maxZ &&
+            c.maxY <= state.pos.y + 0.15 && c.maxY > shadowY) {
+          shadowY = c.maxY;
+        }
+      }
+      if (shadowY > -900) {
+        landingRing.visible = true;
+        landingRing.position.set(state.pos.x, shadowY + 0.04, state.pos.z);
+        const hDiff = Math.max(0, state.pos.y - shadowY);
+        const ringScale = Math.max(0.55, 1.0 - hDiff * 0.07);
+        landingRing.scale.set(ringScale, ringScale, 1);
+      } else {
+        landingRing.visible = false;
+      }
+
+      if (state.pos.y < -12) {
+        state.falls++;
+        respawnAtCheckpoint(true);
+      }
+
+      state.trailAccum += dt;
+      if (state.trailAccum > 0.16 && state.grounded) {
+        const last = state.trail[state.trail.length - 1];
+        const dx = state.pos.x - last.x;
+        const dz = state.pos.z - last.z;
+        if (dx * dx + dz * dz > 1.2) {
+          state.trail.push({ x: state.pos.x, y: state.pos.y, z: state.pos.z });
+          if (state.trail.length > 400) state.trail.shift();
+        }
+        state.trailAccum = 0;
+      }
+
+      checkTriggers();
+    }
+
+    function checkTriggers() {
+      if (!state.dialUnlocked) {
+        const d1 = Math.hypot(state.pos.x - INTERACTABLES.sunDial1.x, state.pos.z - INTERACTABLES.sunDial1.z);
+        if (d1 < INTERACTABLES.sunDial1.radius && Math.abs(state.pos.y - INTERACTABLES.sunDial1.y) < 2) {
+          state.dialUnlocked = true;
+          setSolarAngle(0, true);
+          showBanner('日晷共鸣 · 晨白影桥已实体化', '已解锁随身调光：按 Q / E 或 1-3 键切换全局太阳方位角');
+          updateObjectiveUI();
+          updateSolarButtons();
+        }
+      }
+
+      if (state.zone === 1 && state.pos.z < -4.5 && state.pos.y >= -0.5) {
+        state.zone = 2;
+        state.checkpointIdx = 1;
+        showBanner('区域二 · 承 · 双层回廊', '利用高低差切光登顶二层，别忘了踩下左侧绿色机关开启近路');
+        updateObjectiveUI();
+      }
+
+      if (state.zone < 3 && state.pos.y >= 4.7 && state.pos.z < -29.5) {
+        state.zone = 3;
+        state.checkpointIdx = 2;
+        showBanner('区域三 · 转与合 · 巨环跃迁', '在悬空石岛间依次切换 炽金 → 暮蓝 → 晨白，直抵终点圣坛');
+        updateObjectiveUI();
+      }
+
+      if (!state.shortcutUnlocked) {
+        const ds = Math.hypot(state.pos.x - INTERACTABLES.shortcutPlate.x, state.pos.z - INTERACTABLES.shortcutPlate.z);
+        if (ds < INTERACTABLES.shortcutPlate.radius && Math.abs(state.pos.y - INTERACTABLES.shortcutPlate.y) < 1.5) {
+          state.shortcutUnlocked = true;
+          state.cinematicTimer = 1.2;
+          AudioSys.playShortcut();
+          showBanner('单向近路已开启 · SHORTCUT UNLOCKED', '二层回廊与一层中庭已打通永久白石阶梯');
+          document.getElementById('stat-shortcut').textContent = '已解锁 ✓';
+          document.getElementById('stat-shortcut').className = 'text-sm font-mono text-emerald-300 mt-0.5';
+        }
+      }
+
+      if (!state.won) {
+        const dg = Math.hypot(state.pos.x - INTERACTABLES.goalPillar.x, state.pos.z - INTERACTABLES.goalPillar.z);
+        if (dg < INTERACTABLES.goalPillar.radius && Math.abs(state.pos.y - INTERACTABLES.goalPillar.y) < 2.2) {
+          triggerVictory();
+        }
+      }
+    }
+
+    function respawnAtCheckpoint(isFall) {
+      const cp = CHECKPOINTS[state.checkpointIdx];
+      state.pos.set(cp.x, cp.y, cp.z);
+      state.vel.set(0, 0, 0);
+      state.grounded = false;
+      if (isFall) {
+        showBanner('已迅速复位至当前检查点', '提示：起跳前留意脚下黄色落点光圈与太阳角度');
+      }
+    }
+
+    // Snapshot start values for crisp finite 0.42s transition (zero endless shadow lag!)
+    const transFrom = {
+      dir: SOLAR_PRESETS[2].dir.clone(),
+      skyTop: SOLAR_PRESETS[2].skyTop.clone(),
+      skyHorizon: SOLAR_PRESETS[2].skyHorizon.clone(),
+      fogColor: SOLAR_PRESETS[2].fogColor.clone(),
+      fogDensity: SOLAR_PRESETS[2].fogDensity,
+      sunColor: SOLAR_PRESETS[2].sunColor.clone(),
+      sunIntensity: SOLAR_PRESETS[2].sunIntensity,
+      rimColor: SOLAR_PRESETS[2].rimColor.clone(),
+      hemiSky: SOLAR_PRESETS[2].hemiSky.clone(),
+      hemiGround: SOLAR_PRESETS[2].hemiGround.clone(),
+      orbColor: SOLAR_PRESETS[2].orbColor.clone(),
+      shaftColor: SOLAR_PRESETS[2].shaftColor.clone(),
+      abyssColor: SOLAR_PRESETS[2].abyssColor.clone()
+    };
+
+    function setSolarAngle(idx, triggerCinematic = false) {
+      if (!state.dialUnlocked && !state.won) {
+        showBanner('请先靠近前方「第一座日晷」', '激活圣殿光源后即可随时按 Q / E 切换角度');
+        return;
+      }
+      if (state.targetAngle === idx && !triggerCinematic) return;
+
+      // Capture current live visual state as transition start
+      transFrom.dir.copy(_vSunDir);
+      transFrom.skyTop.copy(skyUniforms.uTopColor.value);
+      transFrom.skyHorizon.copy(skyUniforms.uHorizonColor.value);
+      transFrom.fogColor.copy(scene.fog.color);
+      transFrom.fogDensity = scene.fog.density;
+      transFrom.sunColor.copy(sunLight.color);
+      transFrom.sunIntensity = sunLight.intensity;
+      transFrom.rimColor.copy(rimLight.color);
+      transFrom.hemiSky.copy(hemiLight.color);
+      transFrom.hemiGround.copy(hemiLight.groundColor);
+      transFrom.orbColor.copy(sunOrbMat.color);
+      transFrom.shaftColor.copy(godRayMat.color);
+      transFrom.abyssColor.copy(abyssMat.color);
+
+      state.prevAngle = state.targetAngle;
+      state.targetAngle = idx;
+      state.activeAngle = idx;
+      state.sunTransitionT = 0.0;
+      state.shockwaveT = 0.0;
+      shockwaveMesh.position.set(state.pos.x, state.pos.y + 0.12, state.pos.z);
+      shockwaveMat.color.copy(SOLAR_PRESETS[idx].bridgeEdge);
+
+      state.shifts++;
+      state.camShake = 0.22;
+      if (triggerCinematic) state.cinematicTimer = 2.1;
+      AudioSys.playChord(SOLAR_PRESETS[idx].chord, 2.4, 0.09);
+      updateSolarButtons();
+    }
+
+    function triggerVictory() {
+      state.won = true;
+      AudioSys.playVictory();
+      document.getElementById('vic-time').textContent = formatTime(state.elapsedSec);
+      document.getElementById('vic-shifts').textContent = String(state.shifts);
+      document.getElementById('vic-shortcut').textContent = state.shortcutUnlocked ? '已解锁 ✓' : '未触发';
+      setTimeout(() => {
+        const ov = document.getElementById('victory-overlay');
+        ov.classList.remove('hidden');
+        ov.classList.add('flex');
+      }, 1500);
+    }
+
+    // =========================================================================
+    // 8. UI HELPERS & EVENT LISTENERS
+    // =========================================================================
+    let bannerTimeout = null;
+    function showBanner(title, sub) {
+      const el = document.getElementById('center-banner');
+      document.getElementById('banner-title').textContent = title;
+      document.getElementById('banner-sub').textContent = sub || '';
+      el.classList.remove('opacity-0', '-translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
+      if (bannerTimeout) clearTimeout(bannerTimeout);
+      bannerTimeout = setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-2');
+        el.classList.remove('opacity-100', 'translate-y-0');
+      }, 3000);
+    }
+
+    function updateObjectiveUI() {
+      const zTitle = document.getElementById('zone-title');
+      const obj = document.getElementById('objective-text');
+      if (state.zone === 1) {
+        zTitle.textContent = '区域一 · 起 · 断桥初见';
+        obj.textContent = state.dialUnlocked
+          ? '沿泛着蓝金光芒的晨白影桥渡过断崖，进入一层中庭。'
+          : '靠近前方发光的「第一座日晷」，唤醒太阳投影。';
+      } else if (state.zone === 2) {
+        zTitle.textContent = '区域二 · 承 · 双层回廊';
+        obj.textContent = '沿右侧东台切光攀升（晨白 → 炽金）登上二层，并解锁左侧绿色近路。';
+      } else {
+        zTitle.textContent = '区域三 · 转与合 · 巨环跃迁';
+        obj.textContent = '穿越最终深渊（炽金 → 暮蓝 → 晨白），踏入直插云霄的终点光柱。';
+      }
+    }
+
+    function updateSolarButtons() {
+      for (let i = 0; i < 3; i++) {
+        const btn = document.getElementById('btn-angle-' + i);
+        btn.disabled = !state.dialUnlocked;
+        if (state.dialUnlocked && state.activeAngle === i) btn.classList.add('active');
+        else btn.classList.remove('active');
+      }
+      document.getElementById('solar-hint').textContent = state.dialUnlocked
+        ? 'Q / E 或 1-3 切换太阳方位 · 当前：' + SOLAR_PRESETS[state.activeAngle].name
+        : '请先触碰起点前方的「日晷」解锁调光能力';
+    }
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      const ds = Math.floor((sec % 1) * 10);
+      return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + '.' + ds;
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = true;
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = true;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (state.started && !state.won) state.jumpBufferTimer = 0.13;
+      }
+      if (state.started && !state.won) {
+        if (e.code === 'KeyQ') setSolarAngle((state.activeAngle + 2) % 3);
+        if (e.code === 'KeyE') setSolarAngle((state.activeAngle + 1) % 3);
+        if (e.code === 'Digit1') setSolarAngle(0);
+        if (e.code === 'Digit2') setSolarAngle(1);
+        if (e.code === 'Digit3') setSolarAngle(2);
+        if (e.code === 'KeyR') respawnAtCheckpoint(false);
+      }
+      if (e.code === 'KeyH') document.getElementById('design-panel').classList.toggle('hidden');
+      if (e.code === 'KeyM') toggleMute();
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.up = false;
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.down = false;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+    });
+
+    let dragging = false;
+    let lastMouseX = 0;
+    renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+    renderer.domElement.addEventListener('mousedown', (e) => {
+      if (e.button === 2 || e.button === 0) {
+        dragging = true;
+        lastMouseX = e.clientX;
+      }
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging || !state.started) return;
+      const dx = e.clientX - lastMouseX;
+      lastMouseX = e.clientX;
+      state.camYawOffset = Math.max(-1.1, Math.min(1.1, state.camYawOffset - dx * 0.005));
+    });
+
+    function bindTouchBtn(id, keyName) {
+      const el = document.getElementById(id);
+      el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[keyName] = true; }, { passive: false });
+      el.addEventListener('touchend', (e) => { e.preventDefault(); keys[keyName] = false; }, { passive: false });
+      el.addEventListener('mousedown', () => { keys[keyName] = true; });
+      el.addEventListener('mouseup', () => { keys[keyName] = false; });
+      el.addEventListener('mouseleave', () => { keys[keyName] = false; });
+    }
+    bindTouchBtn('touch-up', 'up');
+    bindTouchBtn('touch-down', 'down');
+    bindTouchBtn('touch-left', 'left');
+    bindTouchBtn('touch-right', 'right');
+    const tJump = document.getElementById('touch-jump');
+    tJump.addEventListener('touchstart', (e) => { e.preventDefault(); state.jumpBufferTimer = 0.13; }, { passive: false });
+    tJump.addEventListener('mousedown', () => { state.jumpBufferTimer = 0.13; });
+
+    if ('ontouchstart' in window || window.innerWidth < 768) {
+      document.getElementById('touch-controls').classList.remove('hidden');
+      document.getElementById('touch-controls').classList.add('flex');
+    }
+
+    function startGame() {
+      AudioSys.init();
+      state.started = true;
+      const ov = document.getElementById('start-overlay');
+      ov.classList.add('opacity-0', 'pointer-events-none');
+      setTimeout(() => ov.classList.add('hidden'), 650);
+      document.getElementById('hud-top').classList.remove('opacity-0');
+      document.getElementById('hud-bottom').classList.remove('opacity-0');
+      updateObjectiveUI();
+      updateSolarButtons();
+      AudioSys.playChord(SOLAR_PRESETS[2].chord, 1.8, 0.06);
+    }
+
+    function resetGame() {
+      state.won = false;
+      state.dialUnlocked = false;
+      state.shortcutUnlocked = false;
+      state.activeAngle = 2;
+      state.targetAngle = 2;
+      state.sunTransitionT = 1.0;
+      state.zone = 1;
+      state.checkpointIdx = 0;
+      state.elapsedSec = 0;
+      state.shifts = 0;
+      state.falls = 0;
+      state.pos.set(0, 0.1, 16.5);
+      state.vel.set(0, 0, 0);
+      state.trail = [{ x: 0, y: 0, z: 16.5 }];
+      shortcutMeshes.forEach(s => { s.progress = 0; s.mat.opacity = 0; });
+      document.getElementById('stat-shortcut').textContent = '未解锁';
+      document.getElementById('stat-shortcut').className = 'text-sm font-mono text-slate-300 mt-0.5';
+      const vic = document.getElementById('victory-overlay');
+      vic.classList.add('hidden');
+      vic.classList.remove('flex');
+      updateObjectiveUI();
+      updateSolarButtons();
+    }
+
+    function toggleMute() {
+      AudioSys.muted = !AudioSys.muted;
+      document.getElementById('btn-mute').textContent = AudioSys.muted ? '🔇' : '🔊';
+    }
+
+    document.getElementById('btn-start-game').addEventListener('click', startGame);
+    document.getElementById('btn-vic-replay').addEventListener('click', resetGame);
+    document.getElementById('btn-respawn').addEventListener('click', () => respawnAtCheckpoint(false));
+    document.getElementById('btn-mute').addEventListener('click', toggleMute);
+    document.getElementById('btn-toggle-hud').addEventListener('click', () => {
+      document.getElementById('design-panel').classList.toggle('hidden');
+    });
+    document.getElementById('btn-close-panel').addEventListener('click', () => {
+      document.getElementById('design-panel').classList.add('hidden');
+    });
+
+    for (let i = 0; i < 3; i++) {
+      document.getElementById('btn-angle-' + i).addEventListener('click', () => setSolarAngle(i));
+    }
+
+    const slSpeed = document.getElementById('slider-speed');
+    const slJump = document.getElementById('slider-jump');
+    const slGrav = document.getElementById('slider-grav');
+    slSpeed.addEventListener('input', () => {
+      state.moveSpeed = parseFloat(slSpeed.value);
+      document.getElementById('val-speed').textContent = state.moveSpeed.toFixed(1);
+    });
+    slJump.addEventListener('input', () => {
+      state.jumpVel = parseFloat(slJump.value);
+      document.getElementById('val-jump').textContent = state.jumpVel.toFixed(1);
+    });
+    slGrav.addEventListener('input', () => {
+      state.gravity = parseFloat(slGrav.value);
+      document.getElementById('val-grav').textContent = state.gravity.toFixed(1);
+    });
+    document.getElementById('btn-reset-3c').addEventListener('click', () => {
+      state.moveSpeed = 7.4; state.jumpVel = 10.8; state.gravity = 20.5;
+      slSpeed.value = 7.4; slJump.value = 10.8; slGrav.value = 20.5;
+      document.getElementById('val-speed').textContent = '7.4';
+      document.getElementById('val-jump').textContent = '10.8';
+      document.getElementById('val-grav').textContent = '20.5';
+    });
+
+    // =========================================================================
+    // 9. PORTFOLIO ARCHITECTURAL BLUEPRINT EXPORTER
+    // =========================================================================
+    function renderBlueprint() {
+      const canvas = document.getElementById('blueprint-canvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+
+      ctx.fillStyle = '#09111f';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < W; x += 32) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+      for (let y = 0; y < H; y += 32) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+
+      const mapX = (z) => 110 + ((20 - z) / 96) * (W - 220);
+      const mapY = (x) => H * 0.54 + x * 13.5;
+      const scaleX = (d) => (d / 96) * (W - 220);
+      const scaleY = (w) => w * 13.5;
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '600 24px Inter, sans-serif';
+      ctx.fillText('SOLARIS MONOLITH · 3D 关卡俯视动线、高低差与视线引导蓝图', 42, 52);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '400 13px Inter, sans-serif';
+      ctx.fillText('LEVEL DESIGN TOP-DOWN FLOWCHART  |  VERTICAL SLICE (2-3 MIN)  |  ELEVATION: 0.0m → +10.5m', 42, 76);
+
+      const zones = [
+        { name: 'ZONE 1 · 起 (教学与远景锚点)', z1: 20, z2: -4, color: 'rgba(56, 189, 248, 0.14)' },
+        { name: 'ZONE 2 · 承 (高低差与近路回环)', z1: -4, z2: -39, color: 'rgba(251, 191, 36, 0.12)' },
+        { name: 'ZONE 3 · 转与合 (三光跃迁高潮)', z1: -39, z2: -72, color: 'rgba(167, 139, 250, 0.14)' }
+      ];
+      zones.forEach(z => {
+        const x1 = mapX(z.z1), x2 = mapX(z.z2);
+        ctx.fillStyle = z.color;
+        ctx.fillRect(x1, 108, x2 - x1 - 6, 540);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '600 13px Inter, sans-serif';
+        ctx.fillText(z.name, x1 + 12, 130);
+      });
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+      ctx.setLineDash([8, 6]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(mapX(14), mapY(0));
+      ctx.lineTo(mapX(-65.5), mapY(0));
+      ctx.stroke();
+      ctx.fillStyle = '#fcd34d';
+      ctx.font = '500 12px Inter, sans-serif';
+      ctx.fillText('主视线引导轴 (Primary Sightline → 远景终点光柱)', mapX(-22), mapY(0) - 10);
+      ctx.restore();
+
+      const angleColors = ['#38bdf8', '#fbbf24', '#a78bfa'];
+      const angleTags = ['晨白45°', '炽金135°', '暮蓝225°'];
+      SHADOW_BRIDGES.forEach(sb => {
+        const cx = mapX(sb.z), cy = mapY(sb.x);
+        const rw = scaleX(sb.d), rh = scaleY(sb.w);
+        ctx.save();
+        ctx.fillStyle = angleColors[sb.angle] + '33';
+        ctx.strokeStyle = angleColors[sb.angle];
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 3]);
+        ctx.fillRect(cx - rw / 2, cy - rh / 2, rw, rh);
+        ctx.strokeRect(cx - rw / 2, cy - rh / 2, rw, rh);
+        ctx.restore();
+        ctx.fillStyle = angleColors[sb.angle];
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.fillText(angleTags[sb.angle] + ' +' + sb.topY.toFixed(1) + 'm', cx - rw / 2 + 4, cy + 4);
+      });
+
+      ctx.save();
+      ctx.strokeStyle = '#34d399';
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.22)';
+      ctx.lineWidth = 2;
+      SHORTCUT_STEPS.forEach(s => {
+        const cx = mapX(s.z), cy = mapY(s.x);
+        const rw = scaleX(s.d), rh = scaleY(s.w);
+        ctx.fillRect(cx - rw / 2, cy - rh / 2, rw, rh);
+        ctx.strokeRect(cx - rw / 2, cy - rh / 2, rw, rh);
+      });
+      ctx.fillStyle = '#6ee7b7';
+      ctx.font = '600 12px Inter, sans-serif';
+      ctx.fillText('单向近路回环 (Shortcut +5.0m → 0m)', mapX(-26), mapY(-8.5));
+      ctx.restore();
+
+      LEVEL_PLATFORMS.forEach(p => {
+        const cx = mapX(p.z), cy = mapY(p.x);
+        const rw = scaleX(p.d), rh = scaleY(p.w);
+        const lum = Math.round(28 + (p.topY / 11) * 52);
+        ctx.fillStyle = `hsl(215, 28%, ${lum}%)`;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2;
+        ctx.fillRect(cx - rw / 2, cy - rh / 2, rw, rh);
+        ctx.strokeRect(cx - rw / 2, cy - rh / 2, rw, rh);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '600 12px Inter, sans-serif';
+        ctx.fillText(p.label, cx - rw / 2 + 6, cy - 2);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '400 11px monospace';
+        ctx.fillText('Y: +' + p.topY.toFixed(1) + 'm', cx - rw / 2 + 6, cy + 14);
+      });
+
+      function drawMarker(z, x, color, label) {
+        const mx = mapX(z), my = mapY(x);
+        ctx.beginPath();
+        ctx.arc(mx, my, 8, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.fillText(label, mx - 24, my - 13);
+      }
+      drawMarker(INTERACTABLES.sunDial1.z, INTERACTABLES.sunDial1.x, '#fbbf24', '日晷①');
+      drawMarker(INTERACTABLES.shortcutPlate.z, INTERACTABLES.shortcutPlate.x, '#34d399', '近路开关');
+      drawMarker(INTERACTABLES.goalPillar.z, INTERACTABLES.goalPillar.x, '#fef08a', '终点光柱');
+
+      if (state.trail.length > 2) {
+        ctx.save();
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        state.trail.forEach((pt, idx) => {
+          const tx = mapX(pt.z), ty = mapY(pt.x);
+          if (idx === 0) ctx.moveTo(tx, ty);
+          else ctx.lineTo(tx, ty);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(42, 678, W - 84, 104);
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.strokeRect(42, 678, W - 84, 104);
+
+      const legends = [
+        { color: '#64748b', text: '纯白实体建筑（颜色越亮海拔越高）' },
+        { color: '#38bdf8', text: '晨白 45° 实体影桥' },
+        { color: '#fbbf24', text: '炽金 135° 实体影桥' },
+        { color: '#a78bfa', text: '暮蓝 225° 实体影桥' },
+        { color: '#34d399', text: '单向近路回环阶梯' },
+        { color: '#f43f5e', text: '本次实机游玩动线轨迹' }
+      ];
+      legends.forEach((lg, idx) => {
+        const lx = 66 + (idx % 3) * 380;
+        const ly = 710 + Math.floor(idx / 3) * 34;
+        ctx.fillStyle = lg.color;
+        ctx.fillRect(lx, ly - 10, 18, 12);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '400 13px Inter, sans-serif';
+        ctx.fillText(lg.text, lx + 28, ly);
+      });
+    }
+
+    function openBlueprintModal() {
+      renderBlueprint();
+      const modal = document.getElementById('blueprint-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    document.getElementById('btn-blueprint').addEventListener('click', openBlueprintModal);
+    document.getElementById('btn-open-blueprint-start').addEventListener('click', openBlueprintModal);
+    document.getElementById('btn-vic-blueprint').addEventListener('click', openBlueprintModal);
+    document.getElementById('btn-close-blueprint').addEventListener('click', () => {
+      const modal = document.getElementById('blueprint-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    });
+    document.getElementById('btn-download-blueprint').addEventListener('click', () => {
+      const canvas = document.getElementById('blueprint-canvas');
+      const link = document.createElement('a');
+      link.download = 'SOLARIS_MONOLITH_Level_Blueprint.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    // =========================================================================
+    // 10. MAIN ANIMATION LOOP (Silky 60FPS Finite Ease-Out & Zero GC)
+    // =========================================================================
+    const clock = new THREE.Clock();
+    const camTarget = new THREE.Vector3(0, 2, 10);
+    const statTimeEl = document.getElementById('stat-time');
+    const statElevEl = document.getElementById('stat-elev');
+    const statCountsEl = document.getElementById('stat-counts');
+    let animId = null;
+
+    function updateGodRayOrientation() {
+      const q = new THREE.Quaternion().setFromUnitVectors(_vUp, _vSunDir);
+      for (let i = 0; i < godRays.length; i++) godRays[i].quaternion.copy(q);
+    }
+    updateGodRayOrientation();
+
+    function animate() {
+      animId = requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      const t = clock.elapsedTime;
+
+      if (state.started && !state.won) {
+        state.elapsedSec += dt;
+        updatePlayer3C(dt);
+      }
+
+      // Ceremonial 1.15s Smooth Ease-In-Out Solar Sweep + Exposure Swell
+      if (state.sunTransitionT < 1.0) {
+        state.sunTransitionT = Math.min(1.0, state.sunTransitionT + dt / 1.15);
+        const u = state.sunTransitionT;
+        const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        renderer.toneMappingExposure = 1.15 + Math.sin(u * Math.PI) * 0.34;
+        const target = SOLAR_PRESETS[state.targetAngle];
+
+        _vSunDir.lerpVectors(transFrom.dir, target.dir, e).normalize();
+        sunLight.position.copy(sunLight.target.position).addScaledVector(_vSunDir, 72);
+        sunLight.color.lerpColors(transFrom.sunColor, target.sunColor, e);
+        sunLight.intensity = transFrom.sunIntensity + (target.sunIntensity - transFrom.sunIntensity) * e;
+        rimLight.color.lerpColors(transFrom.rimColor, target.rimColor, e);
+        hemiLight.color.lerpColors(transFrom.hemiSky, target.hemiSky, e);
+        hemiLight.groundColor.lerpColors(transFrom.hemiGround, target.hemiGround, e);
+
+        skyUniforms.uTopColor.value.lerpColors(transFrom.skyTop, target.skyTop, e);
+        skyUniforms.uHorizonColor.value.lerpColors(transFrom.skyHorizon, target.skyHorizon, e);
+        skyUniforms.uSunDir.value.copy(_vSunDir);
+        skyUniforms.uSunColor.value.lerpColors(transFrom.orbColor, target.orbColor, e);
+
+        scene.fog.color.lerpColors(transFrom.fogColor, target.fogColor, e);
+        scene.fog.density = transFrom.fogDensity + (target.fogDensity - transFrom.fogDensity) * e;
+        sunOrbMat.color.lerpColors(transFrom.orbColor, target.orbColor, e);
+        sunGlowSprite.material.color.copy(sunOrbMat.color);
+        godRayMat.color.lerpColors(transFrom.shaftColor, target.shaftColor, e);
+        abyssMat.color.lerpColors(transFrom.abyssColor, target.abyssColor, e);
+
+        updateGodRayOrientation();
+      }
+
+      sunGroup.position.copy(sunLight.target.position).addScaledVector(_vSunDir, 138);
+      sunGroup.lookAt(camera.position);
+
+      // Expanding Giant Solar Shockwave Ring (Ceremonial Pace)
+      if (state.shockwaveT < 1.0) {
+        state.shockwaveT = Math.min(1.0, state.shockwaveT + dt / 1.25);
+        const se = 1 - Math.pow(1 - state.shockwaveT, 3);
+        const s = 1 + se * 34;
+        shockwaveMesh.scale.set(s, s, 1);
+        shockwaveMat.opacity = (1 - state.shockwaveT) * 0.72;
+      } else {
+        shockwaveMat.opacity = 0;
+      }
+
+      // Snappy Shadow Bridge Solidification (0.22s response)
+      for (let i = 0; i < shadowBridgeObjects.length; i++) {
+        const sb = shadowBridgeObjects[i];
+        const shouldBeSolid = state.won || (state.dialUnlocked && state.activeAngle === sb.data.angle);
+        const targetVal = shouldBeSolid ? 1.0 : 0.0;
+        const speed = dt * 4.2;
+        if (Math.abs(targetVal - sb.solidFactor) < speed) sb.solidFactor = targetVal;
+        else sb.solidFactor += (targetVal > sb.solidFactor ? speed : -speed);
+
+        sb.bridgeMat.opacity = sb.solidFactor * 0.96;
+        sb.rimMat.opacity = sb.solidFactor * (0.8 + Math.sin(t * 3 + i) * 0.14);
+        sb.ghostMat.opacity = (1 - sb.solidFactor) * 0.22;
+        sb.bridgeGroup.scale.y = 0.2 + sb.solidFactor * 0.8;
+        sb.casterGroup.position.y = sb.baseCasterY + Math.sin(t * 0.45 + i * 1.1) * 0.35;
+      }
+
+      if (state.shortcutUnlocked) {
+        for (let i = 0; i < shortcutMeshes.length; i++) {
+          const sm = shortcutMeshes[i];
+          if (sm.progress < 1) {
+            sm.progress = Math.min(1, sm.progress + dt * 2.0);
+            const ease = 1 - Math.pow(1 - sm.progress, 3);
+            sm.mesh.position.y = (sm.data.topY - sm.data.h / 2) - (1 - ease) * 4.5;
+            sm.mat.opacity = ease;
+          }
+        }
+      }
+
+      for (let i = 0; i < sacredRings.length; i++) {
+        sacredRings[i].mesh.rotation.z += sacredRings[i].speed * dt;
+      }
+      dialOrb.rotation.y = t * 1.4;
+      dialOrb.position.y = 1.35 + Math.sin(t * 2.5) * 0.14;
+      innerBeam.rotation.y = t * 0.5;
+      outerBeam.rotation.y = -t * 0.3;
+
+      // Animate rising Goal Halo Rings & Levitating Monolith Shards
+      for (let i = 0; i < goalHalos.length; i++) {
+        const h = goalHalos[i];
+        h.position.y += dt * 3.2;
+        if (h.position.y > 64) h.position.y = 0;
+        h.material.opacity = Math.sin((h.position.y / 64) * Math.PI) * 0.65;
+      }
+      for (let i = 0; i < floatingShards.length; i++) {
+        const fs = floatingShards[i];
+        fs.mesh.position.y = fs.baseY + Math.sin(t * fs.speed + fs.phase) * 0.9;
+        fs.mesh.rotation.y += dt * 0.045;
+      }
+      const posArr = pGeo.attributes.position.array;
+      for (let i = 0; i < particleCount; i++) {
+        posArr[i * 3 + 1] += dt * 0.42;
+        if (posArr[i * 3 + 1] > 34) posArr[i * 3 + 1] = -12;
+      }
+      pGeo.attributes.position.needsUpdate = true;
+
+      state.squash += (1.0 - state.squash) * Math.min(1, dt * 12);
+      const xzScale = 1 / Math.sqrt(state.squash);
+      playerGroup.position.copy(state.pos);
+      playerGroup.rotation.y = state.facingYaw;
+      playerGroup.scale.set(xzScale, state.squash, xzScale);
+      playerHalo.position.y = 1.48 + Math.sin(t * 4) * 0.05;
+
+      // Camera Choreography
+      if (!state.started) {
+        camera.position.set(Math.sin(t * 0.18) * 16, 13 + Math.sin(t * 0.25) * 2, 29);
+        camera.lookAt(0, 6, -24);
+      } else if (state.won) {
+        const orbitR = 38;
+        camera.position.set(Math.sin(t * 0.28) * orbitR, 24, -30 + Math.cos(t * 0.28) * orbitR);
+        camera.lookAt(0, 7, -34);
+      } else {
+        if (state.cinematicTimer > 0) state.cinematicTimer = Math.max(0, state.cinematicTimer - dt);
+        if (state.camShake > 0) state.camShake = Math.max(0, state.camShake - dt * 0.38);
+        const pull = state.cinematicTimer > 0 ? Math.sin((state.cinematicTimer / 2.1) * Math.PI) * 14 : 0;
+        const dist = 20.5 + pull;
+        const height = 12.2 + pull * 0.72;
+        const shakeX = state.camShake > 0 ? Math.sin(t * 42) * state.camShake : 0;
+        const shakeY = state.camShake > 0 ? Math.cos(t * 36) * state.camShake * 0.7 : 0;
+        _vCamPos.set(
+          state.pos.x + Math.sin(state.camYawOffset) * dist + shakeX,
+          state.pos.y + height + shakeY,
+          state.pos.z + Math.cos(state.camYawOffset) * dist
+        );
+        camera.position.lerp(_vCamPos, Math.min(1, dt * 3.4));
+        _vLook.set(state.pos.x, state.pos.y + 2.4, state.pos.z - 6.0);
+        camTarget.lerp(_vLook, Math.min(1, dt * 4.2));
+        camera.lookAt(camTarget);
+      }
+
+      // Throttled 10Hz HUD Telemetry Updates (Eliminates per-frame DOM layout churn)
+      if (state.started) {
+        state.hudTimer += dt;
+        if (state.hudTimer >= 0.1) {
+          state.hudTimer = 0;
+          statTimeEl.textContent = formatTime(state.elapsedSec);
+          statElevEl.textContent = state.pos.y.toFixed(1) + ' m';
+          statCountsEl.textContent = state.shifts + ' / ' + state.falls;
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = () => {
+      if (animId) cancelAnimationFrame(animId);
+      animate();
+    };
+  })();
+  </script>
+</body>
+</html>
